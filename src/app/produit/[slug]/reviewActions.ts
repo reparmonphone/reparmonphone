@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { checkBanForAction, BAN_ACTION_ERROR } from '@/lib/bannedClients';
+import { grantAvisReward } from '@/lib/avisReward';
 
 async function recomputeProductRating(productId: string) {
   const agg = await prisma.productReview.aggregate({
@@ -65,7 +66,18 @@ export async function createProductReview(
 
   await recomputeProductRating(productId);
 
+  // Carte à gratter offerte pour tout avis produit, quelle que soit la note (si l'offre est activée dans l'admin).
+  // Un souci ici ne doit jamais faire échouer la publication de l'avis.
+  let reward: { url: string; label: string } | null = null;
+  try {
+    reward = user.email
+      ? await grantAvisReward({ email: user.email, firstName: typeof meta.first_name === 'string' ? meta.first_name : null }, productId, data.rating)
+      : null;
+  } catch (e) {
+    console.error('Erreur carte à gratter avis', e);
+  }
+
   revalidatePath('/produit');
   revalidatePath('/boutique');
-  return { ok: true };
+  return { ok: true, reward };
 }

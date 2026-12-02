@@ -1,11 +1,16 @@
 import { prisma } from './prisma';
 import { getResendClient } from './resend';
+import { createSupabaseAdminClient } from './supabase-admin';
+import { getActiveAvisReward, markAvisSent } from './avisReward';
+import { buildAvisEmail } from './avisEmail';
+import { avisClickUrl, avisOpenPixelUrl, loadUnsubscribed, unsubUrl, SITE_URL } from './marketing';
+import { normalizeEmail } from './bannedClients';
 
 // Lien direct "écrire un avis" de ta page Trustpilot — gratuit, fonctionne avec le plan gratuit (aucune
 // invitation automatique Trustpilot nécessaire : c'est NOTRE e-mail qui envoie le client vers ce lien).
 // Règles Trustpilot respectées : la demande part à TOUS les clients livrés (pas de tri entre satisfaits et
 // mécontents) et rien n'est offert en échange d'un avis.
-const TRUSTPILOT_REVIEW_URL = 'https://fr.trustpilot.com/evaluate/reparmonphone.fr';
+export const TRUSTPILOT_REVIEW_URL = 'https://fr.trustpilot.com/evaluate/reparmonphone.fr';
 
 function trustpilotBlock(intro: string) {
   return `
@@ -121,8 +126,49 @@ export async function sendReviewReminder(orderId: string, source: 'auto' | 'manu
 
   const hasProductsToReview = itemsToReview.length > 0;
 
+  // Offre « carte à gratter pour tout avis produit » : si elle est activée (admin → Relance avis), la demande automatique
+  // reprend le même e-mail que la relance générale (avec suivi ouvert/cliqué). Jamais pour un client désinscrit ou qui a
+  // décoché la réception des e-mails : il reçoit alors la demande d'avis simple, sans offre.
+  let rewardMail: { subject: string; html: string; text: string } | null = null;
+  if (hasProductsToReview && order.userId) {
+    try {
+      const reward = await getActiveAvisReward();
+      if (reward) {
+        const unsub = await loadUnsubscribed();
+        const { data } = await createSupabaseAdminClient().auth.admin.getUserById(order.userId);
+        const optinOff = (data?.user?.user_metadata as Record<string, unknown> | undefined)?.marketing_optin === false;
+        if (!unsub.has(normalizeEmail(order.customerEmail)) && !optinOff) {
+          rewardMail = buildAvisEmail({
+            firstName: order.customerName.split(' ')[0],
+            siteUrl: SITE_URL,
+            reviewUrl: avisClickUrl(order.customerEmail, order.id),
+            products: itemsToReview.map((i) => i.product.title),
+            rewardLabel: reward.label,
+            unsubscribeUrl: unsubUrl(order.customerEmail),
+            openPixelUrl: avisOpenPixelUrl(order.customerEmail),
+            trustpilotUrl: TRUSTPILOT_REVIEW_URL,
+          });
+        }
+      }
+    } catch (e) {
+      console.error('Offre avis ignorée pour la relance automatique', e);
+      rewardMail = null;
+    }
+  }
+
   try {
-    await resend.emails.send({
+    if (rewardMail) {
+      const res = await resend.emails.send({
+        from: process.env.RESEND_FROM_EMAIL ?? 'ReparMonPhone <contact@reparmonphone.fr>',
+        to: order.customerEmail,
+        subject: rewardMail.subject,
+        html: rewardMail.html,
+        text: rewardMail.text,
+        headers: { 'List-Unsubscribe': `<${unsubUrl(order.customerEmail)}>` },
+      });
+      if (res.error) throw new Error(res.error.message ?? 'Erreur Resend');
+      await markAvisSent(order.customerEmail, order.id, 'auto').catch(() => {});
+    } else await resend.emails.send({
       from: process.env.RESEND_FROM_EMAIL ?? 'ReparMonPhone <contact@reparmonphone.fr>',
       to: order.customerEmail,
       subject: hasProductsToReview

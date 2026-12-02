@@ -21,7 +21,8 @@ function secret(): string {
 }
 
 // Jeton signé (HMAC) lié à une adresse ET à un usage : un lien de désinscription ne peut pas servir à ouvrir un ticket, et inversement.
-export type TokenPurpose = 'unsub' | 'ticket' | 'open' | 'promo';
+// 'avis…' : relance « donne ton avis » (voir /admin/relance-avis) — jetons distincts : un lien d'ouverture ne peut pas ouvrir la carte.
+export type TokenPurpose = 'unsub' | 'ticket' | 'open' | 'promo' | 'avisticket' | 'avisopen' | 'avisclick';
 
 export function unsubToken(email: string, purpose: TokenPurpose = 'unsub'): string {
   const norm = normalizeEmail(email);
@@ -51,6 +52,20 @@ export function ticketUrl(email: string): string {
 // Pixel invisible (1×1) placé dans l'e-mail : sert à savoir si l'e-mail a été ouvert
 export function openPixelUrl(email: string): string {
   return `${SITE_URL}/api/email/open?e=${encodeURIComponent(email)}&t=${unsubToken(email, 'open')}`;
+}
+
+// ───────── Relance « donne ton avis » : carte à gratter offerte après un avis (quelle que soit la note) ─────────
+// Lien personnel de la carte (page /avis/carte)
+export function avisTicketUrl(email: string): string {
+  return `${SITE_URL}/avis/carte?e=${encodeURIComponent(email)}&t=${unsubToken(email, 'avisticket')}`;
+}
+// Pixel d'ouverture propre à cette relance
+export function avisOpenPixelUrl(email: string): string {
+  return `${SITE_URL}/api/email/avis-open?e=${encodeURIComponent(email)}&t=${unsubToken(email, 'avisopen')}`;
+}
+// Bouton « Donner mon avis » : passe par une redirection qui enregistre le clic, puis mène à la commande du client
+export function avisClickUrl(email: string, orderId: string): string {
+  return `${SITE_URL}/api/email/avis-clic?e=${encodeURIComponent(email)}&o=${encodeURIComponent(orderId)}&t=${unsubToken(email, 'avisclick')}`;
 }
 
 // Numéro de ticket affiché (décoratif, propre à chaque adresse)
@@ -232,6 +247,14 @@ async function loadTrack(prefix: string): Promise<Record<string, TrackInfo>> {
   }
   return out;
 }
+
+// Suivi propre à la relance avis (lignes séparées de celles de « Relance inscrits »)
+const AVIS_OPEN_PREFIX = 'avis_open:';
+const AVIS_CLICK_PREFIX = 'avis_click:';
+export const markAvisOpened = (email: string) => bump(AVIS_OPEN_PREFIX, email);
+export const markAvisClicked = (email: string) => bump(AVIS_CLICK_PREFIX, email);
+export const loadAvisOpenLog = () => loadTrack(AVIS_OPEN_PREFIX);
+export const loadAvisClickLog = () => loadTrack(AVIS_CLICK_PREFIX);
 
 export const markOpened = (email: string) => bump(OPEN_PREFIX, email);
 export const markClicked = (email: string) => bump(CLICK_PREFIX, email);

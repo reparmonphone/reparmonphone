@@ -15,6 +15,9 @@ export default function ScratchCard({
   email,
   token,
   alreadyScratched,
+  record,
+  badge = 'Cadeau de bienvenue',
+  usage = 'sur ta 1ère commande',
 }: {
   code: string;
   label: string;
@@ -22,6 +25,10 @@ export default function ScratchCard({
   email: string;
   token: string;
   alreadyScratched: boolean;
+  // Action appelée au grattage (par défaut : ticket de « Relance inscrits ») ; la carte « avis » passe la sienne.
+  record?: (email: string, token: string) => Promise<unknown>;
+  badge?: string; // texte en haut à droite du ticket
+  usage?: string; // sous le montant de la remise
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -64,8 +71,8 @@ export default function ScratchCard({
 
   const reveal = useCallback(() => {
     setRevealed(true);
-    recordScratch(email, token).catch(() => {});
-  }, [email, token]);
+    (record ?? recordScratch)(email, token).catch(() => {});
+  }, [email, token, record]);
 
   function scratchAt(clientX: number, clientY: number) {
     const canvas = canvasRef.current;
@@ -113,7 +120,7 @@ export default function ScratchCard({
       <div className="rounded-2xl border-[3px] border-[#fff3c4] bg-gradient-to-br from-[#ffe08a] via-[#f5c542] to-[#e0a91f] p-4 shadow-2xl">
         <div className="flex justify-between text-[11px] font-extrabold tracking-widest uppercase text-[#6b4a00] mb-2">
           <span>🎟️ Ticket à gratter</span>
-          <span>Cadeau de bienvenue</span>
+          <span>{badge}</span>
         </div>
 
         <div className="relative mx-auto rounded-xl overflow-hidden bg-white" style={{ width: '100%', maxWidth: W, aspectRatio: `${W} / ${H}` }}>
@@ -121,7 +128,7 @@ export default function ScratchCard({
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#fffbeb]">
             <p className="text-xs font-bold uppercase tracking-widest text-[#92400e]">Tu as gagné</p>
             <p className="text-4xl font-black text-gray-900 leading-tight">{label}</p>
-            <p className="text-xs text-[#78350f] mb-1">sur ta 1ère commande</p>
+            <p className="text-xs text-[#78350f] mb-1">{usage}</p>
             <p className="font-mono text-lg font-extrabold tracking-widest text-gray-900 border-2 border-dashed border-[#f59e0b] rounded-lg px-3 py-0.5 bg-white select-all">{code}</p>
           </div>
           {/* Dessus : la couche argentée */}

@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import ProductStars from '@/components/ProductStars';
 import { firstNameOnly } from '@/lib/displayName';
 import ReviewFormGate from './ReviewFormGate';
+import ReviewIncentiveNote from '@/components/ReviewIncentiveNote';
 
 // Composant serveur volontairement gardé sans dépendance à la session (cookies) : la liste d'avis
 // est publique et doit rester mise en cache avec le reste de la fiche produit. La partie qui dépend
@@ -16,6 +17,7 @@ export default async function ProductReviewsSection({ productId }: { productId: 
 
   return (
     <div>
+      <ReviewIncentiveNote />
       {reviews.length === 0 ? (
         <p className="text-gray-500 text-sm mb-6">Aucun avis pour ce produit pour le moment.</p>
       ) : (
